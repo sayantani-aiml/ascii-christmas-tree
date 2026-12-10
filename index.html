@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D ASCII Christmas Tree — Gesture Controlled</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+  <!-- MediaPipe Hands via CDN -->
+  <script
+    src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"
+    crossorigin="anonymous"
+    defer
+  ></script>
+</head>
+<body>
+  <video id="webcam" playsinline autoplay muted></video>
+  <canvas id="scene"></canvas>
+  <div id="snapshot-flash" class="snapshot-flash" aria-hidden="true"></div>
+  <div id="gesture-toast" class="gesture-toast" role="status" aria-live="polite"></div>
+  <div id="rec-indicator" class="rec-indicator hidden" aria-live="polite">
+    <span class="rec-dot" aria-hidden="true"></span>
+    <span id="rec-timer">REC 00:00</span>
+  </div>
+
+  <!-- Subtle restore pill when HUD is hidden -->
+  <button id="btn-show-ui" class="restore-ui-pill hidden" type="button" title="Show UI (H)">
+    Show UI <kbd>H</kbd>
+  </button>
+
+  <!-- Sleek Frosted-Glass Floating HUD -->
+  <aside id="hud" class="hud" aria-label="Controls and Status">
+    <div class="hud-top">
+      <div class="hud-brand">
+        <span class="hud-dot" id="hand-indicator" title="Hand tracking status"></span>
+        <span class="hud-title">ASCII TREE</span>
+      </div>
+      <div class="hud-top-right">
+        <div class="theme-switcher" role="group" aria-label="Color Theme">
+          <button class="theme-pill active" data-theme="classic" title="Classic Cozy" type="button">
+            <span class="swatch swatch-classic"></span>
+          </button>
+          <button class="theme-pill" data-theme="frost" title="Winter Frost" type="button">
+            <span class="swatch swatch-frost"></span>
+          </button>
+          <button class="theme-pill" data-theme="rose" title="Rose Champagne" type="button">
+            <span class="swatch swatch-rose"></span>
+          </button>
+          <button class="theme-pill" data-theme="aurora" title="Northern Aurora" type="button">
+            <span class="swatch swatch-aurora"></span>
+          </button>
+        </div>
+        <button id="btn-gestures" class="help-pill" type="button" title="Gesture Guide (?)">?</button>
+      </div>
+    </div>
+
+    <div class="stage-card">
+      <div class="stage-row">
+        <span class="stage-badge" id="stage-badge">1. Swirl to Build Tree</span>
+        <div class="stage-right">
+          <button id="btn-skip-garland" class="skip-btn hidden" type="button" title="Skip to Ornaments">
+            Skip →
+          </button>
+          <span class="stage-metric" id="stage-metric">0%</span>
+        </div>
+      </div>
+      <div class="gesture-hint" id="gesture-hint">Point index finger &amp; swirl in circles</div>
+      <div class="progress-track">
+        <div class="progress-fill" id="progress-fill"></div>
+      </div>
+    </div>
+
+    <div class="hud-actions">
+      <button id="btn-camera" class="hud-btn" type="button" title="Cycle camera background">
+        Cam: <span id="cam-mode-label">Dim</span>
+      </button>
+      <button id="btn-bloom" class="hud-btn" type="button" title="Lock Bloom (B)">
+        Bloom <kbd>B</kbd>
+      </button>
+      <button id="btn-garland" class="hud-btn active" type="button" title="Toggle Garland">
+        Garland
+      </button>
+      <button id="btn-sound" class="hud-btn" type="button" title="Toggle Christmas Music & Chimes">
+        <span id="sound-label">Music: Off</span>
+      </button>
+      <button id="btn-song" class="hud-btn" type="button" title="Choose Custom MP3 Song">
+        🎵 Song
+      </button>
+      <input id="song-file-input" type="file" accept="audio/*,.mp3" hidden />
+      <button id="btn-rec" class="hud-btn" type="button" title="Start / Stop Video Recording">
+        Rec
+      </button>
+      <button id="btn-aspect" class="hud-btn" type="button" title="Toggle 9:16 Vertical (Reels/Shorts) Mode">
+        9:16
+      </button>
+      <button id="btn-reset" class="hud-btn" type="button" title="Reset Tree (R)">
+        Reset <kbd>R</kbd>
+      </button>
+      <button id="btn-snapshot" class="hud-btn" type="button" title="Save PNG Snapshot">
+        Snapshot
+      </button>
+      <button id="btn-view" class="hud-btn" type="button" title="Tree Position & View Controls">
+        View
+      </button>
+      <button id="btn-hide-ui" class="hud-btn" type="button" title="Hide UI for clean video (H)">
+        Hide UI <kbd>H</kbd>
+      </button>
+    </div>
+
+    <!-- Compact View Controls Popover -->
+    <div id="view-popover" class="view-popover hidden" aria-label="View Controls">
+      <div class="view-row">
+        <span class="view-label">Position</span>
+        <div class="pos-presets">
+          <button class="preset-btn" data-pan="-0.26" type="button">Left</button>
+          <button class="preset-btn active" data-pan="0" type="button">Center</button>
+          <button class="preset-btn" data-pan="0.26" type="button">Right</button>
+        </div>
+      </div>
+
+      <label class="view-slider-row">
+        <span class="view-label">Horizontal <em id="val-pan">0%</em></span>
+        <input id="slider-pan" type="range" min="-0.4" max="0.4" step="0.01" value="0" />
+      </label>
+
+      <label class="view-slider-row">
+        <span class="view-label">Scale <em id="val-scale">1.0x</em></span>
+        <input id="slider-scale" type="range" min="0.4" max="1.8" step="0.02" value="1.0" />
+      </label>
+
+      <label class="view-slider-row">
+        <span class="view-label">3D Tilt <em id="val-tilt">3°</em></span>
+        <input id="slider-tilt" type="range" min="-25" max="25" step="1" value="3" />
+      </label>
+
+      <label class="view-slider-row">
+        <span class="view-label">Spin Speed <em id="val-spin">1.0x</em></span>
+        <input id="slider-spin" type="range" min="0" max="2.5" step="0.05" value="1.0" />
+      </label>
+
+      <label class="view-slider-row">
+        <span class="view-label">Bloom Message</span>
+        <input
+          id="input-bloom-msg"
+          class="view-text-input"
+          type="text"
+          maxlength="42"
+          value="Merry Christmas"
+          placeholder="Hidden when empty"
+        />
+      </label>
+
+      <div class="view-footer">
+        <span class="view-hint">Drag: Move · Wheel: Zoom · Right-drag: Tilt</span>
+        <button id="btn-reset-view" class="hud-btn" type="button">Reset View</button>
+      </div>
+    </div>
+
+    <!-- Compact Gesture Cheat-Sheet Popover -->
+    <div id="gestures-popover" class="gestures-popover hidden" aria-label="Gesture Guide">
+      <div class="gestures-section">
+        <div class="gestures-heading">Tree Gestures</div>
+        <div class="gesture-item"><span>☝️ Point &amp; Swirl</span><em>Build &amp; Garland</em></div>
+        <div class="gesture-item"><span>🤏 Pinch &amp; Release</span><em>Hang Ornament</em></div>
+        <div class="gesture-item"><span>🙌 Spread 2 Hands</span><em>Bloom Tree</em></div>
+        <div class="gesture-item"><span>✊ Hold Fist (1.5s)</span><em>Reset Tree</em></div>
+      </div>
+
+      <div class="gestures-section">
+        <div class="gestures-heading">Utility Gestures <small>(hold 0.35s)</small></div>
+        <div class="gesture-item"><span>✌️ Peace Sign</span><em>Snapshot</em></div>
+        <div class="gesture-item"><span>🤘 Rock On</span><em>Christmas Music On/Off</em></div>
+        <div class="gesture-item"><span>👍 Thumbs Up</span><em>Camera Bg</em></div>
+        <div class="gesture-item"><span>3️⃣ 3 Fingers Up</span><em>Hide / Show UI</em></div>
+        <div class="gesture-item"><span>🤙 Shaka</span><em>Start / Stop Recording</em></div>
+      </div>
+
+      <div class="gestures-footer">
+        <span class="view-label">Utility Gestures</span>
+        <div class="gestures-footer-actions">
+          <button id="btn-replay-guide" class="hud-btn" type="button" title="Replay Welcome Guide">
+            Replay Guide
+          </button>
+          <button id="btn-toggle-utility" class="utility-toggle active" type="button" aria-pressed="true">
+            On
+          </button>
+        </div>
+      </div>
+
+      <div id="gesture-debug" class="gesture-debug">No hand detected</div>
+    </div>
+  </aside>
+
+  <!-- Welcome & Interactive Guide Overlay (floats over live drifting snow) -->
+  <div id="welcome-overlay" class="welcome-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+    <div class="welcome-card">
+      <div class="welcome-header">
+        <div class="welcome-dots" aria-label="Guide progress">
+          <button class="welcome-dot active" data-step="0" type="button" aria-label="Step 1"></button>
+          <button class="welcome-dot" data-step="1" type="button" aria-label="Step 2"></button>
+          <button class="welcome-dot" data-step="2" type="button" aria-label="Step 3"></button>
+        </div>
+        <button id="btn-skip-guide" class="welcome-skip" type="button" title="Skip Guide (Esc)">
+          Skip Guide
+        </button>
+      </div>
+
+      <div class="welcome-body">
+        <!-- Step 1 -->
+        <section class="welcome-step active" data-step="0">
+          <div class="welcome-eyebrow">Step 1 of 3</div>
+          <h2 id="welcome-title" class="welcome-title">Create Your Tree</h2>
+          <p class="welcome-subtitle">Sculpt and decorate the 3D ASCII tree with natural hand gestures.</p>
+          <div class="welcome-list">
+            <div class="welcome-row">
+              <span class="welcome-icon">☝️</span>
+              <div><strong>Swirl Finger</strong> — Wind the 3D ASCII tree into existence.</div>
+            </div>
+            <div class="welcome-row">
+              <span class="welcome-icon">✨</span>
+              <div><strong>Swirl Again</strong> — Wrap the glowing fairy-light garland.</div>
+            </div>
+            <div class="welcome-row">
+              <span class="welcome-icon">🤏</span>
+              <div><strong>Pinch &amp; Release</strong> — Drop glowing ornaments onto the branches.</div>
+            </div>
+            <div class="welcome-row">
+              <span class="welcome-icon">🙌</span>
+              <div><strong>Spread 2 Hands</strong> — Trigger the magical Bloom &amp; reveal your message.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Step 2 -->
+        <section class="welcome-step" data-step="1">
+          <div class="welcome-eyebrow">Step 2 of 3</div>
+          <h2 class="welcome-title">Hands-Free Shortcuts</h2>
+          <p class="welcome-subtitle">Hold any pose for <strong>0.35s</strong> until the glowing ring fills.</p>
+          <div class="welcome-grid">
+            <div class="welcome-chip"><span>✌️</span><div><strong>Peace</strong><small>Snapshot</small></div></div>
+            <div class="welcome-chip"><span>🤙</span><div><strong>Shaka</strong><small>Start/Stop Video Rec</small></div></div>
+            <div class="welcome-chip"><span>🤘</span><div><strong>Rock On</strong><small>Christmas Music</small></div></div>
+            <div class="welcome-chip"><span>👍</span><div><strong>Thumbs Up</strong><small>Camera Mode</small></div></div>
+            <div class="welcome-chip"><span>🤟</span><div><strong>3 Fingers</strong><small>Hide/Show UI</small></div></div>
+            <div class="welcome-chip"><span>✊</span><div><strong>Hold Fist</strong><small>Reset Tree</small></div></div>
+          </div>
+        </section>
+
+        <!-- Step 3 -->
+        <section class="welcome-step" data-step="2">
+          <div class="welcome-eyebrow">Step 3 of 3</div>
+          <h2 class="welcome-title">Studio Controls &amp; Ready</h2>
+          <p class="welcome-subtitle">Fine-tune your framing before capturing a snapshot or video.</p>
+          <div class="welcome-list">
+            <div class="welcome-row">
+              <span class="welcome-icon">🖱️</span>
+              <div><strong>Drag &amp; Scroll</strong> — Drag to reposition the tree, scroll to zoom, right-drag to tilt.</div>
+            </div>
+            <div class="welcome-row">
+              <span class="welcome-icon">📱</span>
+              <div><strong>9:16 Reels / Shorts</strong> — Toggle <code>9:16</code> in the HUD for vertical video &amp; snapshots.</div>
+            </div>
+            <div class="welcome-row">
+              <span class="welcome-icon">✦</span>
+              <div><strong>Custom Bloom Message</strong> — Edit your glowing message inside the <code>View</code> menu.</div>
+            </div>
+          </div>
+          <div id="welcome-cam-status" class="welcome-cam-status">Initializing hand tracking quietly…</div>
+        </section>
+      </div>
+
+      <div class="welcome-footer">
+        <label class="welcome-checkbox">
+          <input id="chk-skip-guide" type="checkbox" />
+          <span>Don't show next time</span>
+        </label>
+        <div class="welcome-nav">
+          <button id="btn-guide-back" class="welcome-btn-secondary hidden" type="button">Back</button>
+          <button id="btn-guide-next" class="welcome-btn-primary" type="button">Next →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading Overlay -->
+  <div id="loading-overlay" class="overlay" role="status" aria-live="polite">
+    <div class="overlay-card">
+      <div class="spinner" aria-hidden="true"></div>
+      <h2>Initializing Hand Tracking</h2>
+      <p id="loading-status">Loading MediaPipe Hands &amp; requesting webcam access…</p>
+    </div>
+  </div>
+
+  <!-- Camera Permission / Error Overlay -->
+  <div id="error-overlay" class="overlay hidden" role="alert">
+    <div class="overlay-card error-card">
+      <div class="error-icon" aria-hidden="true">✦</div>
+      <h2>Webcam Access Required</h2>
+      <p id="error-message">
+        Please allow camera permissions so your hand gestures can sculpt and decorate the 3D ASCII Christmas tree.
+      </p>
+      <button id="btn-retry" class="primary-btn" type="button">Retry Camera</button>
+    </div>
+  </div>
+
+  <script src="js/gestures.js" defer></script>
+  <script src="js/audio.js" defer></script>
+  <script src="js/tree.js" defer></script>
+  <script src="js/main.js" defer></script>
+</body>
+</html>
